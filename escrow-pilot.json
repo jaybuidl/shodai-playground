@@ -1,0 +1,329 @@
+{
+  "metadata": {
+    "id": "did:kleros:escrow-pilot-v1",
+    "templateId": "did:template:kleros-escrow-pilot-v1",
+    "version": "0.1.0",
+    "createdAt": "2026-06-19T00:00:00Z",
+    "name": "Kleros-style Escrow (Pilot)",
+    "author": "Kleros / Shodai pilot",
+    "description": "Pilot agreement reproducing the Kleros Escrow V2 transaction lifecycle (core path + single dispute, arbitrator ruling only) as a Shodai agreement. Funds settle off-chain; the agreement records amounts, payment proofs, and the arbitrator's binding ruling."
+  },
+  "variables": {
+    "buyerAddress": {
+      "type": "address",
+      "subtype": "participant",
+      "name": "Buyer Address",
+      "description": "EVM address of the buyer/sender who funds the escrow and may release payment or raise a dispute.",
+      "validation": { "required": true }
+    },
+    "sellerAddress": {
+      "type": "address",
+      "subtype": "participant",
+      "name": "Seller Address",
+      "description": "EVM address of the seller/receiver who delivers and may reimburse, execute after deadline, or raise a dispute.",
+      "validation": { "required": true }
+    },
+    "arbitratorAddress": {
+      "type": "address",
+      "subtype": "participant",
+      "name": "Arbitrator Address",
+      "description": "EVM address of the arbitrator (verifier) authorized to issue the binding ruling that resolves a dispute.",
+      "validation": { "required": true }
+    },
+    "buyerName": {
+      "type": "string",
+      "name": "Buyer Name",
+      "description": "Display name of the buyer/sender.",
+      "validation": { "required": true, "minLength": 1 }
+    },
+    "sellerName": {
+      "type": "string",
+      "name": "Seller Name",
+      "description": "Display name of the seller/receiver.",
+      "validation": { "required": true, "minLength": 1 }
+    },
+    "transactionTitle": {
+      "type": "string",
+      "name": "Transaction Title",
+      "description": "Short title for the escrowed transaction.",
+      "validation": { "required": true, "minLength": 1 }
+    },
+    "transactionDescription": {
+      "type": "string",
+      "subtype": "longText",
+      "name": "Transaction Description",
+      "description": "Description of what is being purchased/delivered under this escrow.",
+      "validation": { "required": true }
+    },
+    "deliverablesTerms": {
+      "type": "string",
+      "subtype": "longText",
+      "name": "Deliverables & Acceptance Terms",
+      "description": "The deliverables the seller must provide and the conditions under which the buyer should release payment.",
+      "validation": { "required": true }
+    },
+    "price": {
+      "type": "uint256",
+      "name": "Price (base units)",
+      "description": "Agreed transaction amount in the token's smallest base units (e.g. wei for ETH, or 10^decimals for an ERC-20).",
+      "validation": { "required": true, "min": 0 }
+    },
+    "tokenAddress": {
+      "type": "string",
+      "name": "Token Address",
+      "description": "ERC-20 contract address (0x...) for the payment token, or the zero address 0x0000000000000000000000000000000000000000 to denote the native asset (ETH). Typed as string (not address) so it is not treated as a participant/contributor wallet.",
+      "validation": { "required": true, "minLength": 1 }
+    },
+    "tokenSymbol": {
+      "type": "string",
+      "name": "Token Symbol",
+      "description": "Display symbol for the payment token (e.g. ETH, USDC, DAI).",
+      "validation": { "required": true, "minLength": 1 }
+    },
+    "tokenDecimals": {
+      "type": "uint256",
+      "name": "Token Decimals",
+      "description": "Number of decimals for the payment token (18 for ETH/DAI, 6 for USDC). Display only.",
+      "validation": { "required": true, "min": 0 }
+    },
+    "deadline": {
+      "type": "dateTime",
+      "name": "Delivery Deadline",
+      "description": "The date/time after which the seller may execute the transaction and claim payment if no dispute has been raised. Recorded for reference; not enforced on-chain by this agreement.",
+      "validation": { "required": true }
+    }
+  },
+  "content": {
+    "type": "md",
+    "data": "# ESCROW AGREEMENT\n\n**Title:** <u>${variables.transactionTitle}</u>\n\n**BUYER (Sender):** <u>${variables.buyerName}</u> — <u>${variables.buyerAddress}</u>\n\n**SELLER (Receiver):** <u>${variables.sellerName}</u> — <u>${variables.sellerAddress}</u>\n\n**ARBITRATOR:** <u>${variables.arbitratorAddress}</u>\n\n## 1. SUBJECT\n\n<u>${variables.transactionDescription}</u>\n\n## 2. DELIVERABLES & ACCEPTANCE\n\n<u>${variables.deliverablesTerms}</u>\n\n## 3. PRICE\n\nThe escrowed amount is <u>${variables.price}</u> base units of <u>${variables.tokenSymbol}</u> (token contract <u>${variables.tokenAddress}</u>, <u>${variables.tokenDecimals}</u> decimals).\n\nFunds are transferred and held outside this agreement; this document records amounts, on-chain payment proofs, and the arbitrator's ruling. It does not itself custody funds.\n\n## 4. DEADLINE\n\nThe delivery deadline is <u>${variables.deadline}</u>. If no dispute has been raised, on or after this deadline the Seller may execute the transaction and claim the escrowed amount.\n\n## 5. RESOLUTION\n\n5.1 The Buyer may release payment to the Seller at any time before a dispute is raised.\n\n5.2 The Seller may reimburse the Buyer, in whole, at any time before a dispute is raised.\n\n5.3 On or after the Deadline, absent a dispute, the Seller may execute the transaction and claim the escrowed amount.\n\n## 6. DISPUTE RESOLUTION\n\n6.1 Before the transaction is resolved, either the Buyer or the Seller may raise a dispute, providing a reason and supporting evidence.\n\n6.2 While a dispute is open, the Buyer, the Seller, and the Arbitrator may each submit additional evidence.\n\n6.3 The Arbitrator (<u>${variables.arbitratorAddress}</u>) resolves the dispute by issuing a binding ruling that apportions the escrowed amount between the Buyer and the Seller. The parties agree to honor the ruling off-chain.\n\n## 7. SIGNATURES\n\nBy signing the inputs to this agreement, each party confirms that it has read, understood, and agrees to be bound by these terms."
+  },
+  "execution": {
+    "states": {
+      "NO_DISPUTE": {
+        "name": "No Dispute",
+        "description": "The escrow is active and funded off-chain. Awaiting release, reimbursement, post-deadline execution, or a dispute."
+      },
+      "DISPUTED": {
+        "name": "Disputed",
+        "description": "A party has raised a dispute. Awaiting the arbitrator's binding ruling. Parties and the arbitrator may submit evidence."
+      },
+      "RESOLVED": {
+        "name": "Resolved",
+        "description": "Terminal state. The transaction has been resolved by release, reimbursement, post-deadline execution, or an arbitrator ruling."
+      }
+    },
+    "initialize": {
+      "name": "Initialize Escrow",
+      "description": "Initialize the escrow agreement with the parties, subject, price, token, and deadline.",
+      "initialState": "NO_DISPUTE",
+      "data": {
+        "buyerAddress": "${variables.buyerAddress}",
+        "sellerAddress": "${variables.sellerAddress}",
+        "arbitratorAddress": "${variables.arbitratorAddress}",
+        "buyerName": "${variables.buyerName}",
+        "sellerName": "${variables.sellerName}",
+        "transactionTitle": "${variables.transactionTitle}",
+        "transactionDescription": "${variables.transactionDescription}",
+        "deliverablesTerms": "${variables.deliverablesTerms}",
+        "price": "${variables.price}",
+        "tokenAddress": "${variables.tokenAddress}",
+        "tokenSymbol": "${variables.tokenSymbol}",
+        "tokenDecimals": "${variables.tokenDecimals}",
+        "deadline": "${variables.deadline}"
+      }
+    },
+    "inputs": {
+      "releasePayment": {
+        "type": "VerifiedCredentialEIP712",
+        "schema": "verified-credential-eip712.schema.json",
+        "displayName": "Release Payment",
+        "description": "Buyer releases the escrowed amount to the Seller, recording the on-chain payment proof. Resolves the transaction.",
+        "data": {
+          "releaseAmount": {
+            "type": "uint256",
+            "name": "Release Amount",
+            "description": "Amount released to the Seller, in token base units.",
+            "validation": { "required": true, "min": 0 }
+          },
+          "paymentTxHash": {
+            "type": "string",
+            "name": "Payment Transaction Hash",
+            "description": "On-chain transaction hash proving the transfer to the Seller.",
+            "validation": { "required": true }
+          },
+          "paymentChainId": {
+            "type": "uint256",
+            "name": "Payment Chain ID",
+            "description": "EVM chain ID where the payment transaction was mined.",
+            "validation": { "required": true, "min": 1 }
+          }
+        },
+        "issuer": "${variables.buyerAddress.value}"
+      },
+      "reimburse": {
+        "type": "VerifiedCredentialEIP712",
+        "schema": "verified-credential-eip712.schema.json",
+        "displayName": "Reimburse Buyer",
+        "description": "Seller reimburses the Buyer in full, recording the on-chain payment proof. Resolves the transaction.",
+        "data": {
+          "reimburseAmount": {
+            "type": "uint256",
+            "name": "Reimburse Amount",
+            "description": "Amount reimbursed to the Buyer, in token base units.",
+            "validation": { "required": true, "min": 0 }
+          },
+          "reimburseTxHash": {
+            "type": "string",
+            "name": "Reimbursement Transaction Hash",
+            "description": "On-chain transaction hash proving the transfer to the Buyer.",
+            "validation": { "required": true }
+          },
+          "reimburseChainId": {
+            "type": "uint256",
+            "name": "Reimbursement Chain ID",
+            "description": "EVM chain ID where the reimbursement transaction was mined.",
+            "validation": { "required": true, "min": 1 }
+          }
+        },
+        "issuer": "${variables.sellerAddress.value}"
+      },
+      "executeAfterDeadline": {
+        "type": "VerifiedCredentialEIP712",
+        "schema": "verified-credential-eip712.schema.json",
+        "displayName": "Execute After Deadline",
+        "description": "On or after the deadline, with no dispute open, the Seller claims the escrowed amount, recording the on-chain payment proof. Resolves the transaction.",
+        "data": {
+          "claimAmount": {
+            "type": "uint256",
+            "name": "Claimed Amount",
+            "description": "Amount claimed by the Seller after the deadline, in token base units.",
+            "validation": { "required": true, "min": 0 }
+          },
+          "claimTxHash": {
+            "type": "string",
+            "name": "Claim Transaction Hash",
+            "description": "On-chain transaction hash proving the claim/transfer to the Seller.",
+            "validation": { "required": true }
+          },
+          "claimChainId": {
+            "type": "uint256",
+            "name": "Claim Chain ID",
+            "description": "EVM chain ID where the claim transaction was mined.",
+            "validation": { "required": true, "min": 1 }
+          }
+        },
+        "issuer": "${variables.sellerAddress.value}"
+      },
+      "raiseDispute": {
+        "type": "VerifiedCredentialEIP712",
+        "schema": "verified-credential-eip712.schema.json",
+        "displayName": "Raise Dispute",
+        "description": "Buyer or Seller raises a dispute, providing a reason and initial evidence, moving the escrow to the disputed state.",
+        "data": {
+          "disputeReason": {
+            "type": "string",
+            "subtype": "longText",
+            "name": "Dispute Reason",
+            "description": "Why the dispute is being raised.",
+            "validation": { "required": true }
+          },
+          "evidenceURI": {
+            "type": "string",
+            "name": "Evidence URI",
+            "description": "Link or content identifier (URL/IPFS CID) for supporting evidence.",
+            "validation": { "required": true }
+          }
+        },
+        "issuer": [
+          "${variables.buyerAddress.value}",
+          "${variables.sellerAddress.value}"
+        ]
+      },
+      "submitEvidence": {
+        "type": "VerifiedCredentialEIP712",
+        "schema": "verified-credential-eip712.schema.json",
+        "displayName": "Submit Evidence",
+        "description": "While a dispute is open, the Buyer, Seller, or Arbitrator submits additional evidence. Keeps the escrow in the disputed state.",
+        "data": {
+          "evidenceURI": {
+            "type": "string",
+            "name": "Evidence URI",
+            "description": "Link or content identifier (URL/IPFS CID) for the evidence.",
+            "validation": { "required": true }
+          },
+          "evidenceDescription": {
+            "type": "string",
+            "subtype": "longText",
+            "name": "Evidence Description",
+            "description": "Description of what the evidence shows.",
+            "validation": { "required": true }
+          }
+        },
+        "issuer": [
+          "${variables.buyerAddress.value}",
+          "${variables.sellerAddress.value}",
+          "${variables.arbitratorAddress.value}"
+        ]
+      },
+      "ruling": {
+        "type": "VerifiedCredentialEIP712",
+        "schema": "verified-credential-eip712.schema.json",
+        "displayName": "Arbitrator Ruling",
+        "description": "Arbitrator issues the binding ruling apportioning the escrowed amount between Buyer and Seller. Resolves the transaction.",
+        "data": {
+          "amountToBuyer": {
+            "type": "uint256",
+            "name": "Amount Awarded to Buyer",
+            "description": "Portion of the escrowed amount awarded to the Buyer, in token base units.",
+            "validation": { "required": true, "min": 0 }
+          },
+          "amountToSeller": {
+            "type": "uint256",
+            "name": "Amount Awarded to Seller",
+            "description": "Portion of the escrowed amount awarded to the Seller, in token base units.",
+            "validation": { "required": true, "min": 0 }
+          },
+          "rulingJustificationURI": {
+            "type": "string",
+            "name": "Ruling Justification URI",
+            "description": "Link or content identifier (URL/IPFS CID) for the arbitrator's reasoning.",
+            "validation": { "required": true }
+          }
+        },
+        "issuer": "${variables.arbitratorAddress.value}"
+      }
+    },
+    "transitions": [
+      {
+        "from": "NO_DISPUTE",
+        "to": "RESOLVED",
+        "conditions": [ { "type": "isValid", "input": "releasePayment" } ]
+      },
+      {
+        "from": "NO_DISPUTE",
+        "to": "RESOLVED",
+        "conditions": [ { "type": "isValid", "input": "reimburse" } ]
+      },
+      {
+        "from": "NO_DISPUTE",
+        "to": "RESOLVED",
+        "conditions": [ { "type": "isValid", "input": "executeAfterDeadline" } ]
+      },
+      {
+        "from": "NO_DISPUTE",
+        "to": "DISPUTED",
+        "conditions": [ { "type": "isValid", "input": "raiseDispute" } ]
+      },
+      {
+        "from": "DISPUTED",
+        "to": "DISPUTED",
+        "conditions": [ { "type": "isValid", "input": "submitEvidence" } ]
+      },
+      {
+        "from": "DISPUTED",
+        "to": "RESOLVED",
+        "conditions": [ { "type": "isValid", "input": "ruling" } ]
+      }
+    ]
+  }
+}

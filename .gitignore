@@ -1,0 +1,7 @@
+.env
+.wallets.testnet.json
+node_modules/
+
+# scratch outputs from the deploy/prepare scripts
+prepare_result.json
+deploy_result.json

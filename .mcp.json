@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "shodai": {
+      "type": "http",
+      "url": "https://developers.shodai.network/mcp",
+      "headers": {
+        "Authorization": "Bearer ${SHODAI_API_KEY}"
+      }
+    }
+  }
+}
