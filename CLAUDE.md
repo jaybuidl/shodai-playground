@@ -10,7 +10,8 @@ Commits: GPG passphrase prompt hangs (interactive). Use `git -c commit.gpgsign=f
 
 Playground evaluating Shodai Agreements MCP (`agreements-mcp-server`): author/validate/deploy/operate on-chain agreements. No app — "code" = agreement JSON + Node scripts driving Shodai API over Streamable HTTP MCP.
 - Server installed **project scope** (`.mcp.json`) — see "Using the installed MCP server". Pre-install path = raw HTTP (Python helper); still works as fallback + used for signing.
-- Current artifact `escrow-pilot.json` = Kleros Escrow V2 lifecycle, **deployed/live** Linea Sepolia (see "Escrow pilot").
+- Current artifact `escrow-pilot.json` = Kleros Escrow V2 lifecycle, deployed Linea Sepolia, **dispute path VERIFIED end-to-end** (instance now terminal `RESOLVED`) — see "Escrow pilot".
+- **Strategy (2026-06):** Kleros NOT building own escrow anymore; `EscrowUniversal.sol` (V2) **deprecated**. Direction = make standardized custody-owning escrows (**ERC-8183**, **x402r**) *arbitrable* by Kleros. So this pilot's no-custody design = the *intended* arbitration/record layer, not a shortfall. Full reasoning: `LESSONS.md`; memory [[kleros-escrow-strategy]].
 
 ## Connection & auth (every call)
 
@@ -71,6 +72,14 @@ node deploy.mjs         # signs prepare_result.json with the buyer key (viem), s
 
 **Operate/inspect**: `list_agreements`, `get_agreement`, `get_agreement_state`, `get_input_history` (read-scope); `prepare_input_typed_data` → `submit_input` to advance.
 
+**Drive an input** — generalized driver `submit_input.mjs` (built this session):
+```bash
+node submit_input.mjs <role> <inputId> [--submit] [--values '<json>']
+# role: buyer|seller|arbitrator  ·  dry-run (prepare+sign, no submit) unless --submit
+# e.g. dispute path: buyer raiseDispute → arbitrator submitEvidence → arbitrator ruling
+```
+Default = DRY RUN (prepare+sign, stop). Has per-input `ALLOWED` signer guard + `DEMO_VALUES`; reads agreementId from `deploy_result.json` (or `AGREEMENT_ID` env). With `--submit` it submits then polls state. Input-permit subtlety: deadline generated once, reused across prepare+submit; `values` identical both calls (permit commits to them). Same EIP-712 mechanics as deploy but `primaryType: PermitInput`.
+
 ## Architecture: Shodai agreement
 
 Single JSON (`escrow-pilot.json`), 4 sections:
@@ -93,24 +102,30 @@ Valid sig:
 ### Platform constraints (vs live server + `docs.shodai.network/llms-full.txt`, v0.1.0)
 1. **Only `isValid(input)` transitions** — no time/deadline/timeout/automatic; state never changes w/o signed input. Model timeouts as signed actions; store deadlines as `dateTime` vars (display only, not enforced).
 2. **No fund custody / no on-chain arithmetic** — engine doesn't hold ETH/ERC-20 or transfer value; records amounts + proof; no enforceable running balance.
-3. **No built-in Kleros/arbitration** — arbitrator = participant role whose signed input drives resolution.
+3. **No built-in Kleros/arbitration** — arbitrator = participant role whose signed input drives resolution. (Per strategy: real integration = Kleros as the *pluggable arbiter* on a standardized escrow's resolver slot — ERC-8183 `evaluator` / x402r arbiter — NOT a Shodai-native arbitrator. Custody + conservation stay in that escrow contract.)
 
 ## Escrow pilot
 
 `escrow-pilot.json` = Kleros Escrow V2 (scope: core path + single dispute, arbitrator-ruling-only):
 - Roles: `buyerAddress` (sender), `sellerAddress` (receiver), `arbitratorAddress` ("verifier").
 - States: `NO_DISPUTE → RESOLVED`; `NO_DISPUTE → DISPUTED → RESOLVED`.
-- Inputs: `releasePayment` (buyer); `reimburse`/`executeAfterDeadline` (seller); `raiseDispute` (buyer|seller); `submitEvidence` (buyer|seller|arbitrator, `DISPUTED→DISPUTED` self-loop — **runtime unverified**); `ruling` (arbitrator; `amountToBuyer`/`amountToSeller` split — partial apportionment only here).
+- Inputs: `releasePayment` (buyer); `reimburse`/`executeAfterDeadline` (seller); `raiseDispute` (buyer|seller); `submitEvidence` (buyer|seller|arbitrator, `DISPUTED→DISPUTED` self-loop — **VERIFIED at runtime 2026-06-19**); `ruling` (arbitrator; `amountToBuyer`/`amountToSeller` split — partial apportionment only here).
 - Payments token-agnostic (`price`+`tokenAddress`+symbol/decimals); proof `txHash`+`chainId`; amounts = attested facts. `tokenAddress` typed `string` (not `address`) → keeps ETH zero-address sentinel out of preflight `contributors`.
 
-Deployed: id `e11d500e-b0e8-4740-a0c7-ff34f2d09b32`, on-chain `0xa70Ba6E8CaBc4cc61Ec2750D74D3A363dc1794B8`, Linea Sepolia (59141), state `NO_DISPUTE`. Owner/deployer = buyer (`0x3701…e171`); role keys in `.wallets.testnet.json`.
+Deployed: id `e11d500e-b0e8-4740-a0c7-ff34f2d09b32`, on-chain `0xa70Ba6E8CaBc4cc61Ec2750D74D3A363dc1794B8`, Linea Sepolia (59141), **state `RESOLVED` (terminal — dispute path run; this instance is spent)**. Role keys in `.wallets.testnet.json` — all 3 match on-chain `participants` (verified). **Owner gotcha:** record-level `owner` field = API-key account `0x8955…0a74`; `onChain.owner` = buyer/deployer `0x3701…e171`. Not a mismatch — two different "owners". Don't re-investigate.
+
+**Dispute path run (3 inputs, all MINED):** raiseDispute (buyer, blk 30301357) → submitEvidence (arbitrator, blk 30301360, self-loop) → ruling (arbitrator 400/600 split, blk 30301363) → RESOLVED. Tx hashes + full activity in `escrow-pilot-report.html` / `LESSONS.md`.
 
 ### Next session starts here
-Drive lifecycle on live instance, end-to-end. **Recommended: dispute path** — `raiseDispute` (buyer|seller) → `submitEvidence` (tests unverified `DISPUTED→DISPUTED` self-loop) → `ruling` (arbitrator, `amountToBuyer`/`amountToSeller` split) → expect `RESOLVED`. Per step: `prepare_input_typed_data` → sign w/ matching role key (viem; strip `EIP712Domain`; split sig) → `submit_input`; poll `get_agreement_state` + `get_input_history`. Happy path (`releasePayment`) also resolves but terminates the only instance — deploy fresh first. Generalize deploy scripts → take `role`/`inputId` (cover inputs, not just deploy).
+Pilot critical path is DONE + retrospective written (`LESSONS.md`). Options, pick w/ jb:
+1. **Untested terminals** — redeploy fresh (`node prepare_dump.mjs && node deploy.mjs`), then run a happy-path input via `submit_input.mjs <role> <inputId> --submit`: `releasePayment` (buyer) / `reimburse` (seller) / `executeAfterDeadline` (seller), each `NO_DISPUTE→RESOLVED`.
+2. **Strategy-aligned next** (more valuable): prototype Kleros-as-arbiter for a standardized escrow — map `escrow-pilot.json` roles onto ERC-8183 (client/provider/evaluator) or x402r (arbiter-agnostic slot); explore wiring `raiseDispute`/`ruling` to a real `IArbitrator` + verifying on-chain escrow tx via the `txHash` fields. See `LESSONS.md` §6.
+3. Settlement sub-flow (`WaitingSettlement` propose/counter/accept) if a fuller V2 mirror is wanted.
 
 ## Conventions & gotchas
 
 - `.env` (`SHODAI_API_KEY`) + `.wallets.testnet.json` (3 throwaway demo keypairs; buyer = deployer/owner) = secrets — gitignored; never commit. Dir not yet git repo → `.gitignore` inert until `git init`.
 - `.mcp.json` safe to commit — stores `${SHODAI_API_KEY}` ref, not key.
 - `prepare_result.json` / `deploy_result.json` = scratch outputs.
-- Deeper findings (constraints, pilot decisions, collaboration) in project memory `~/.claude/projects/.../memory/`, auto-load.
+- **Artifacts built this session:** `submit_input.mjs` (input driver), `escrow-pilot.md` (human-readable agreement view), `escrow-pilot-report.html` (self-contained Shodai-app-style report: Overview/Document/State-Machine/Activity tabs, SVG state machine, Lineascan links — open in browser), `LESSONS.md` (pilot retrospective + coverage table vs real V2 + strategy/forward path).
+- Deeper findings (constraints, pilot decisions, strategy, collaboration) in project memory `~/.claude/projects/.../memory/`, auto-load.
